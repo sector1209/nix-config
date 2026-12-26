@@ -4,12 +4,12 @@
 
   inputs = {
     # Nixpkgs
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
 
     # Home manager
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -27,7 +27,7 @@
     };
 
     nixvim = {
-      url = "github:nix-community/nixvim/nixos-26.05";
+      url = "github:nix-community/nixvim/nixos-26.11";
     };
 
     # Disko
@@ -70,9 +70,9 @@
         inputs.home-manager-unstable.nixosModules.home-manager
         inputs.nixvim-unstable.nixosModules.nixvim
       ])
-      (mkNixos "nixos-testing2" inputs.nixpkgs-unstable [
-        inputs.home-manager-unstable.nixosModules.home-manager
-        inputs.nixvim-unstable.nixosModules.nixvim
+      (mkNixos "nixos-testing2" inputs.nixpkgs [
+        inputs.home-manager.nixosModules.home-manager
+        inputs.nixvim.nixosModules.nixvim
       ])
       (mkNixos "technitium-dns" inputs.nixpkgs [
         inputs.nixvim.nixosModules.nixvim
