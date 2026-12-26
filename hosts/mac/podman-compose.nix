@@ -315,9 +315,9 @@
   };
 
   # Optional: User systemd configuration
-  systemd.user.extraConfig = ''
-    DefaultTimeoutStartSec=900s
-    DefaultTimeoutStopSec=70s
-  '';
+  systemd.user.settings.Manager = {
+    DefaultTimeoutStartSec = 900;
+    DefaultTimeoutStopSec = 70;
+  };
 
 }
