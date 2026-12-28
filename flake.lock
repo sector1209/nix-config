@@ -128,11 +128,11 @@
         "sops-nix": "sops-nix"
       },
       "locked": {
-        "lastModified": 1798313141,
-        "narHash": "sha256-70EoM5+a8ImxC5NVzTEZ2KxdJe8XN8ZaZKZ0/1vamII=",
+        "lastModified": 1798401493,
+        "narHash": "sha256-6t9PPhkec9ZwhbCTMW2D73pexv18xqGl1C21TrdYylY=",
         "ref": "refs/heads/main",
-        "rev": "377e4687ce572077cfcc9896456496bba6018ce0",
-        "revCount": 210,
+        "rev": "c111d5363d671f8a79a64237b6a8ba5085626012",
+        "revCount": 211,
         "type": "git",
         "url": "ssh://git@github.com-nix-secrets/sector1209/nix-secrets.git"
       },

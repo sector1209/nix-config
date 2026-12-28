@@ -40,48 +40,49 @@ let
   # Keep only names claimed by more than one host
   duplicateVHosts = lib.filterAttrs (name: hosts: builtins.length hosts > 1) vHostNameToHosts;
 
+  # NGINX's resolver ignores search domains, so qualify bare hostnames.
+  # IPs, FQDNs and localhost pass through unchanged.
+  qualify =
+    destination:
+    let
+      m = builtins.match "([^.:]+):([0-9]+)" destination;
+    in
+    if m == null || builtins.head m == "localhost" then
+      destination
+    else
+      "${builtins.head m}.${secrets.tailnetDomain}:${builtins.elemAt m 1}";
+
+  upstreamName = destination: "${lib.replaceStrings [ ":" ] [ "" ] destination}_upstream";
+
   # Make a list pairing virtualHost to destination
   mapList = lib.mapAttrsToList (
     name: value:
-    "${name}  ${
-      if value.useUpstream then
-        (lib.concatStringsSep "_" [
-          (lib.concatStrings (lib.strings.splitString ":" value.destination))
-          "upstream"
-        ])
-      else
-        (value.destination)
-    };"
+    "  ${name}  ${
+        if value.useUpstream then upstreamName value.destination else qualify value.destination
+      };"
   ) virtualHosts;
 
   # Make the map of SRI destination to backend
-  mkMap = lib.concatLines [
-    "map $ssl_preread_server_name $https_backend {"
-    (lib.trim (lib.concatLines mapList))
-    "}"
-  ];
+  mkMap = lib.concatLines (
+    [
+      "map $ssl_preread_server_name $https_backend {"
+      "  default  127.0.0.1:1;" # unknown SNI: refuse
+    ]
+    ++ mapList
+    ++ [ "}" ]
+  );
 
-  # Filter for hosts with useUpstream
-  upstreamHostsF = n: v: v.useUpstream;
-  upstreamHosts = lib.filterAttrs upstreamHostsF virtualHosts;
+  # One upstream block per unique destination that uses one
+  upstreamDestinations = lib.unique (
+    lib.mapAttrsToList (_: v: v.destination) (lib.filterAttrs (_: v: v.useUpstream) virtualHosts)
+  );
 
-  # Create an upstream block for each filtered virtualHost
-  upstreamBlocks = lib.mapAttrsToList (
-    name: value:
-    (lib.concatLines (
-      let
-        splitDestination = lib.concatStrings (lib.strings.splitString ":" value.destination);
-      in
-      [
-        "upstream ${splitDestination}_upstream {"
-        "  server ${value.destination};"
-        "}"
-      ]
-    ))
-  ) upstreamHosts;
-
-  # Make the upstream blocks
-  mkUpstreamBlocks = lib.concatLines (lib.lists.unique upstreamBlocks);
+  mkUpstreamBlocks = lib.concatMapStringsSep "\n" (destination: ''
+    upstream ${upstreamName destination} {
+      zone ${upstreamName destination} 64k;
+      server ${qualify destination} resolve;
+    }
+  '') upstreamDestinations;
 
 in
 {
@@ -139,6 +140,10 @@ in
       enable = true;
 
       streamConfig = ''
+        # MagicDNS, for runtime re-resolution of backends.
+        resolver 100.100.100.100 valid=30s ipv6=off;
+        resolver_timeout 5s;
+
         # How long to wait for a ClientHello before giving up.
         preread_timeout 5s;
 
