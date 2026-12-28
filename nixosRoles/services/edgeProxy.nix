@@ -103,6 +103,15 @@ in
                   '';
                   example = "host:1234";
                 };
+                listen.port = lib.mkOption {
+                  type = lib.types.port;
+                  default = 443;
+                  description = ''
+                    Port number to listen on. If unset defaults to 443.
+                    Connections on 443 automatically use server block configuration with proxy-protocol.
+                  '';
+                  example = 80;
+                };
                 useUpstream = lib.mkOption {
                   type = lib.types.bool;
                   default = false;
