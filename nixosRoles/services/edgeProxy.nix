@@ -23,6 +23,9 @@ let
     name: host: lib.filterAttrs (n: v: (n != "")) host.config.roles.${roleName}.virtualHosts;
   virtualHosts = lib.concatMapAttrs enabledVHostsF hostsWithVHosts;
 
+  # List unique listen ports across all virtualHosts
+  listenPorts = lib.unique (lib.mapAttrsToList (n: v: v.listen.port) virtualHosts);
+
   # Duplicate detection
   # Flatten to a list of { host, name } for every virtualHost defined on every host
   hostVHostNamePairs = lib.concatMap (
@@ -137,13 +140,7 @@ in
       '';
     }) duplicateVHosts;
 
-    networking.firewall.allowedTCPPorts = [
-      80
-      443
-      25565
-      25566
-      514
-    ];
+    networking.firewall.allowedTCPPorts = listenPorts;
 
     services.nginx = {
       enable = true;
