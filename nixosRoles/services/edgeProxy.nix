@@ -43,8 +43,38 @@ let
   # Keep only names claimed by more than one host
   duplicateVHosts = lib.filterAttrs (name: hosts: builtins.length hosts > 1) vHostNameToHosts;
 
-  # NGINX's resolver ignores search domains, so qualify bare hostnames.
-  # IPs, FQDNs and localhost pass through unchanged.
+  # Split virtualHosts by SNI routing
+  sniHosts = lib.filterAttrs (_: v: v.sni) virtualHosts;
+  tcpHosts = lib.filterAttrs (_: v: !v.sni) virtualHosts;
+
+  portsOf = vhosts: lib.mapAttrsToList (_: v: v.listen.port) vhosts;
+  sniPorts = lib.unique (portsOf sniHosts);
+
+  sniServer = lib.optionalString (sniHosts != { }) ''
+    server {
+      ${lib.concatMapStringsSep "\n  " (p: "listen ${toString p}; listen [::]:${toString p};") sniPorts}
+      ssl_preread on;
+      proxy_pass $https_backend;
+      proxy_protocol on;
+      proxy_connect_timeout 5s;
+      proxy_timeout 10s;
+    }
+  '';
+
+  tcpServers = lib.concatLines (
+    lib.mapAttrsToList (_: v: ''
+      server {
+        listen ${toString v.listen.port};
+        listen [::]:${toString v.listen.port};
+        proxy_pass ${upstreamName v.destination};
+        proxy_connect_timeout 5s;
+        proxy_timeout 10m;
+      }
+    '') tcpHosts
+  );
+
+  # NGINX's resolver ignores search domains, so qualify bare hostnames
+  # IPs, FQDNs and localhost pass through unchanged
   qualify =
     destination:
     let
@@ -63,7 +93,7 @@ let
     "  ${name}  ${
         if value.useUpstream then upstreamName value.destination else qualify value.destination
       };"
-  ) virtualHosts;
+  ) sniHosts;
 
   # Make the map of SRI destination to backend
   mkMap = lib.concatLines (
@@ -77,7 +107,9 @@ let
 
   # One upstream block per unique destination that uses one
   upstreamDestinations = lib.unique (
-    lib.mapAttrsToList (_: v: v.destination) (lib.filterAttrs (_: v: v.useUpstream) virtualHosts)
+    lib.mapAttrsToList (_: v: v.destination) (
+      lib.filterAttrs (_: v: v.useUpstream || !v.sni) virtualHosts
+    )
   );
 
   mkUpstreamBlocks = lib.concatMapStringsSep "\n" (destination: ''
@@ -122,6 +154,13 @@ in
                     Proxy to the upstream server instead of the destination.
                   '';
                 };
+                sni = lib.mkOption {
+                  type = lib.types.bool;
+                  default = true;
+                  description = ''
+                    Route by TLS SNI. Disable for plain TCP forwarding.
+                  '';
+                };
               };
             }
           )
@@ -132,13 +171,20 @@ in
 
   config = lib.mkIf config.roles.${roleName}.enable {
 
-    assertions = lib.mapAttrsToList (name: hosts: {
-      assertion = false;
-      message = ''
-        roles.edgeProxy.virtualHosts."${name}" is defined on multiple hosts: ${lib.concatStringsSep ", " hosts}.
-        Only one definition can be active; destinations would otherwise be silently merged with one host's value overwriting the other's.
-      '';
-    }) duplicateVHosts;
+    assertions =
+      lib.mapAttrsToList (name: hosts: {
+        assertion = false;
+        message = ''
+          roles.edgeProxy.virtualHosts."${name}" is defined on multiple hosts: ${lib.concatStringsSep ", " hosts}.
+          Only one definition can be active; destinations would otherwise be silently merged with one host's value overwriting the other's.
+        '';
+      }) duplicateVHosts
+      ++ [
+        {
+          assertion = lib.allUnique (portsOf tcpHosts ++ sniPorts);
+          message = "edgeProxy: each non-SNI entry needs a port of its own.";
+        }
+      ];
 
     networking.firewall.allowedTCPPorts = listenPorts;
 
@@ -161,19 +207,10 @@ in
 
         ${mkUpstreamBlocks}
 
-        server {
-          listen 443;
-          listen [::]:443;
+        ${sniServer}
 
-          proxy_pass $https_backend;
-          ssl_preread on;
+        ${tcpServers}
 
-          # Sends PROXY protocol v1 to the backend.
-          proxy_protocol on;
-
-          proxy_connect_timeout 5s;
-          proxy_timeout 10s;
-        }
       '';
     };
 
